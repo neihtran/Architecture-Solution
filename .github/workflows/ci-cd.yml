@@ -1,0 +1,76 @@
+name: CI/CD Build and Deploy
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+# Thiết lập quyền hạn cần thiết cho việc deploy lên GitHub Pages
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Tránh việc chạy nhiều workflow deploy cùng lúc gây xung đột
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  # Job 1: Kiểm tra chất lượng code (Linting) và tính toàn vẹn của thư mục
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Cài đặt công cụ Lint
+        run: npm install -g htmlhint stylelint stylelint-config-standard
+
+      - name: Kiểm tra cấu trúc thư mục bắt buộc
+        run: |
+          echo "==== Đang kiểm tra cấu trúc thư mục dự án ===="
+          test -f index.html || (echo "Lỗi: Thiếu file index.html" && exit 1)
+          test -f shop.html || (echo "Lỗi: Thiếu file shop.html" && exit 1)
+          test -f product-detail.html || (echo "Lỗi: Thiếu file product-detail.html" && exit 1)
+          test -f shopping-cart.html || (echo "Lỗi: Thiếu file shopping-cart.html" && exit 1)
+          test -d css || (echo "Lỗi: Thiếu thư mục css" && exit 1)
+          test -d js || (echo "Lỗi: Thiếu thư mục js" && exit 1)
+          echo "Cấu trúc thư mục hợp lệ!"
+
+      - name: Chạy HTML Lint (Kiểm tra lỗi thẻ HTML)
+        run: |
+          echo "==== Đang chạy HTMLHint ===="
+          htmlhint "*.html" --rules tagname-lowercase,attr-value-double-quotes,id-unique,src-not-empty
+
+  # Job 2: Tự động Deploy lên GitHub Pages
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - name: Checkout mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cấu hình GitHub Pages
+        uses: actions/configure-pages@v4
+
+      - name: Nén và tải lên Artifact tĩnh
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Triển khai (Deploy) lên GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
